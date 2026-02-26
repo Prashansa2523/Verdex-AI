@@ -85,7 +85,7 @@ async def get_optimization():
     }
 
 def start_services():
-    print("🚀 Starting Professional Verdex AI Stack...")
+    print("Starting Professional Verdex AI Stack...")
     
     # Detect platform for Pathway
     import platform
@@ -106,7 +106,7 @@ def start_services():
     print("Data stream initialized.")
     
     # Start FastAPI
-    uvicorn.run(app, host="0.0.0.0", port=8080)
+    uvicorn.run(app, host="0.0.0.0", port=8081)
 
 if __name__ == "__main__":
     start_services()

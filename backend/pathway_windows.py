@@ -21,26 +21,29 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-# In-memory store for simulation
+# Shared State
 metrics_history = []
 alerts = []
+data_lock = threading.Lock()
 
 @app.route('/', methods=['POST'])
 def ingest():
     data = request.json
+    if not data: return jsonify({"error": "no data"}), 400
+    
     # Logic similar to what Pathway would do
-    data['carbon_score'] = data['co2'] * 0.05 + data['energy_usage'] * 2.5
+    data['carbon_score'] = data.get('co2', 0) * 0.05 + data.get('energy_usage', 0) * 2.5
     data['sustainability_index'] = max(0, min(100, 100 - (data['carbon_score'] / 2)))
     
-    with threading.Lock():
+    with data_lock:
         metrics_history.append(data)
         if len(metrics_history) > 100: metrics_history.pop(0)
         
         # Anomaly Detection
-        if data['aqi'] > 120 or data['co2'] > 900 or data['energy_usage'] > 9.0:
+        if data.get('aqi', 0) > 120 or data.get('co2', 0) > 900 or data.get('energy_usage', 0) > 9.0:
             alert_type = "CRITICAL_AQI" if data['aqi'] > 150 else ("HIGH_CO2" if data['co2'] > 1000 else "ENERGY_SURGE")
             alerts.append({
-                "timestamp": data['timestamp'],
+                "timestamp": data.get('timestamp', time.time()),
                 "type": alert_type,
                 "value": data['aqi'] if data['aqi'] > 120 else (data['co2'] if data['co2'] > 900 else data['energy_usage'])
             })
@@ -50,16 +53,19 @@ def ingest():
 
 @app.route('/metrics', methods=['GET'])
 def get_metrics():
-    return jsonify(metrics_history)
+    with data_lock:
+        return jsonify(list(metrics_history))
 
 @app.route('/alerts', methods=['GET'])
 def get_alerts():
-    return jsonify(alerts)
+    with data_lock:
+        return jsonify(list(alerts))
 
 @app.route('/ai_context', methods=['GET'])
 def get_ai_context():
-    if not metrics_history: return jsonify([])
-    latest = metrics_history[-1]
+    with data_lock:
+        if not metrics_history: return jsonify([])
+        latest = metrics_history[-1]
     doc = f"At {datetime.now().isoformat()}, AQI is {latest['aqi']:.1f}, CO2 is {latest['co2']:.1f}. " \
           f"Carbon score is {latest['carbon_score']:.2f} and sustainability index is {latest['sustainability_index']:.0f}%."
     return jsonify([{"doc": doc}])
@@ -69,27 +75,14 @@ if __name__ == "__main__":
     
     def start_ingestion():
         print("Ingestion layer listening on port 8002...")
-        # We reuse the same app or different one. Let's use two for clarity.
+        # Since they share global state, we can run them in separate threads
+        # but they both need to be Flask apps if we want two ports.
         ingest_app = Flask("ingestion")
         CORS(ingest_app)
         
         @ingest_app.route('/', methods=['POST'])
         def mock_ingest():
-            data = request.json
-            data['carbon_score'] = data['co2'] * 0.05 + data['energy_usage'] * 2.5
-            data['sustainability_index'] = max(0, min(100, 100 - (data['carbon_score'] / 2)))
-            with threading.Lock():
-                metrics_history.append(data)
-                if len(metrics_history) > 100: metrics_history.pop(0)
-                if data['aqi'] > 120 or data['co2'] > 900 or data['energy_usage'] > 9.0:
-                    alert_type = "CRITICAL_AQI" if data['aqi'] > 150 else ("HIGH_CO2" if data['co2'] > 1000 else "ENERGY_SURGE")
-                    alerts.append({
-                        "timestamp": data['timestamp'],
-                        "type": alert_type,
-                        "value": data['aqi'] if data['aqi'] > 120 else (data['co2'] if data['co2'] > 900 else data['energy_usage'])
-                    })
-                    if len(alerts) > 20: alerts.pop(0)
-            return jsonify({"status": "ok"})
+            return ingest()
             
         ingest_app.run(port=8002, host='0.0.0.0', debug=False, use_reloader=False)
 
@@ -98,5 +91,5 @@ if __name__ == "__main__":
         app.run(port=8001, host='0.0.0.0', debug=False, use_reloader=False)
 
     # Start both
-    Thread(target=start_ingestion).start()
+    Thread(target=start_ingestion, daemon=True).start()
     start_api()

@@ -8,7 +8,7 @@ Verdex AI is an enterprise-grade platform that ingests streaming environmental d
 ## 🏗 Architecture
 - **Ingestion**: `stream_generator.py` simulates high-frequency environmental sensors on port `8002`.
 - **Processing Layer**: `pathway_pipeline.py` (Pathway) processes the stream on port `8001` (Snapshots).
-- **API Layer**: `main.py` (FastAPI) provides high-level endpoints on port `8080`.
+- **API Layer**: `main.py` (FastAPI) provides high-level endpoints on port `8081`.
 - **Frontend**: React-based multi-page dashboard with **Firebase Authentication** and **Recharts** visualization.
 
 ## 🛠 Tech Stack
